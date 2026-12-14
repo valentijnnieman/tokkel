@@ -22,6 +22,9 @@ namespace tokkel {
 // "A4", "Bb3", "C#5" -> frequency in Hz (A4 = 440). 0 when `name` isn't a
 // note name: a letter A-G, an optional # or b, and one octave digit.
 float note_frequency(const std::string &name);
+// A MIDI note number -> frequency in Hz (69 is A4 = 440, 60 middle C), for
+// the scales of tokkel/scales.hpp.
+float note_frequency(int midi);
 
 // A Instrument that plays notes. To make a synth, subclass it and implement
 // note_on() and tick(); start it once with Engine::play(), then call
@@ -55,6 +58,19 @@ public:
   std::atomic<bool> tokkel{false};
   // how many extra notes to tokkel, if enabled
   std::atomic<std::size_t> tokkel_amt{2};
+  // Which notes are tokkeled: "Tokkel_mode", a TokkelMode (tokkel/
+  // scales.hpp), fifths unless it's set. key_fifths and random keep to a
+  // key: "Tokkel_scale" is the scale's index in named_scales
+  // (scale_index()), "Tokkel_root" the key's root, a MIDI note (only its
+  // pitch class counts: 2, 62 and 74 are all D). C major unless they're set.
+  std::atomic<int> tokkel_mode{0};
+  std::atomic<int> tokkel_root{60};
+  std::atomic<int> tokkel_scale{0};
+
+  // The frequencies of the notes to tokkel after one at `frequency`:
+  // tokkel_amt of them, none when tokkel is off. Callable from any thread
+  // (not the audio thread: it allocates).
+  std::vector<float> tokkel_notes(float frequency);
 
   // Set a parameter by name, from any thread. Every synth knows "Reverb",
   // "Volume" and "Pan" (the atomics above); changes to volume and pan glide
@@ -119,6 +135,9 @@ private:
   std::mutex mutex;
   tokkel::Ring<Note, 64> waiting;
   std::minstd_rand random;
+  // tokkel_notes()'s own, as it isn't called on the audio thread.
+  std::mutex tokkel_mutex;
+  std::minstd_rand tokkel_random;
 
   // Audio thread only: notes with a delay, the frames rendered so far, and
   // the earliest start among the scheduled notes.
