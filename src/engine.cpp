@@ -349,12 +349,11 @@ bool Engine::play_note(const std::string &name, float frequency, float amplitude
     return false;
   synth->play_note(frequency, amplitude, sustain, delay);
 
-  if(synth->tokkel) {
-    for(std::size_t i = 1; i < synth->tokkel_amt+1; i++) {
-      double t_delay = (i / 16.0) * speed;
+  const std::vector<float> tokkeled = synth->tokkel_notes(frequency);
+  for(std::size_t i = 1; i < tokkeled.size()+1; i++) {
+    double t_delay = (i / 16.0) * speed;
 
-      synth->play_note(frequency * (i * 1.5), amplitude, sustain, i * t_delay);
-    }
+    synth->play_note(tokkeled[i - 1], amplitude, sustain, i * t_delay);
   }
   return true;
 }

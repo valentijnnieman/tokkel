@@ -1,4 +1,5 @@
 #include "tokkel/synth.hpp"
+#include "tokkel/scales.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -26,7 +27,10 @@ float note_frequency(const std::string &name) {
     return 0.0f;
   const int octave = name[index] - '0';
 
-  const int midi = 12 * (octave + 1) + semitone; // A4 = 69
+  return note_frequency(12 * (octave + 1) + semitone); // A4 = 69
+}
+
+float note_frequency(int midi) {
   return 440.0f * std::pow(2.0f, static_cast<float>(midi - 69) / 12.0f);
 }
 
@@ -153,6 +157,46 @@ void Synth::set_parameter(const std::string &name, float value) {
     tokkel.store(value, std::memory_order_relaxed);
   else if (name == "Tokkel_amount")
     tokkel_amt.store(value, std::memory_order_relaxed);
+  else if (name == "Tokkel_root")
+    tokkel_root.store(static_cast<int>(std::lround(value)), std::memory_order_relaxed);
+  else if (name == "Tokkel_scale" && value >= 0.0f &&
+           value < static_cast<float>(named_scales.size()))
+    tokkel_scale.store(static_cast<int>(value), std::memory_order_relaxed);
+  else if (name == "Tokkel_mode" && value >= 0.0f &&
+           value < static_cast<float>(tokkel_mode_names.size()))
+    tokkel_mode.store(static_cast<int>(value), std::memory_order_relaxed);
+}
+
+std::vector<float> Synth::tokkel_notes(float frequency) {
+  std::vector<float> notes;
+  if (!tokkel || frequency <= 0.0f)
+    return notes;
+  const std::size_t amount = tokkel_amt;
+  notes.reserve(amount);
+  const auto mode = static_cast<TokkelMode>(tokkel_mode.load());
+  if (mode == TokkelMode::fifths) {
+    for (std::size_t i = 1; i <= amount; ++i)
+      notes.push_back(frequency * (static_cast<float>(i) * 1.5f));
+    return notes;
+  }
+  const AnyScale scale = named_scales[static_cast<std::size_t>(tokkel_scale.load())].scale;
+  const int root = tokkel_root;
+  const auto to_midi = [](float hz) {
+    return static_cast<int>(std::lround(69.0f + 12.0f * std::log2(hz / 440.0f)));
+  };
+  int midi = to_midi(frequency);
+  if (mode == TokkelMode::key_fifths) {
+    for (std::size_t i = 1; i <= amount; ++i)
+      notes.push_back(note_frequency(
+          nearest_in_scale(scale, root, to_midi(frequency * (static_cast<float>(i) * 1.5f)))));
+    return notes;
+  }
+  std::lock_guard<std::mutex> lock(tokkel_mutex);
+  for (std::size_t i = 0; i < amount; ++i) {
+    midi = next_random_note(scale, root, midi, tokkel_random);
+    notes.push_back(note_frequency(midi));
+  }
+  return notes;
 }
 
 float Synth::random_f(float min, float max) {
